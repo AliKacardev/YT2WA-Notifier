@@ -3,29 +3,21 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const projectRoot = path.join(__dirname, '..');
-
-test('Baileys retry patch kapanan bağlantı hatasını yakalayacak şekilde kuruludur', () => {
+// 6.7.24 sürümünde bu koruma patch-package ile ekleniyordu; 7.x bunu kendi içinde barındırır.
+// Baileys güncellemelerinde korumanın kaybolmadığını doğrular.
+test('Baileys, kapanan bağlantıda başarısız olan retry isteğinin hatasını yakalar', () => {
   const baileysEntry = require.resolve('@whiskeysockets/baileys');
   const sourcePath = path.join(path.dirname(baileysEntry), 'Socket', 'messages-recv.js');
   const source = fs.readFileSync(sourcePath, 'utf8');
-  const retryBlockStart = source.indexOf('await retryMutex.mutex(async () => {');
-  const retryBlockEnd = source.indexOf('// no type in the receipt', retryBlockStart);
+  const start = source.indexOf('const attemptRetryRequest = async (');
+  assert.notEqual(start, -1, 'attemptRetryRequest bulunmalıdır');
+  const end = source.indexOf('\n    };', start);
+  assert.notEqual(end, -1, 'attemptRetryRequest bloğunun sonu bulunmalıdır');
 
-  assert.notEqual(retryBlockStart, -1, 'retry mutex çağrısı await edilmelidir');
-  assert.notEqual(retryBlockEnd, -1, 'retry bloğu bulunmalıdır');
-  const retryBlock = source.slice(retryBlockStart, retryBlockEnd);
-  assert.match(retryBlock, /try\s*{/);
-  assert.match(retryBlock, /await sendRetryRequest\(node, !encNode\)/);
-  assert.match(retryBlock, /catch \(error\)/);
-  assert.match(retryBlock, /failed to send retry request/);
-});
-
-test('kalıcı Baileys patch dosyası ve postinstall komutu mevcuttur', () => {
-  const packageJson = require('../package.json');
-  const patchPath = path.join(projectRoot, 'patches', '@whiskeysockets+baileys+6.7.24.patch');
-
-  assert.equal(packageJson.dependencies['@whiskeysockets/baileys'], '6.7.24');
-  assert.equal(packageJson.scripts.postinstall, 'patch-package');
-  assert.equal(fs.existsSync(patchPath), true);
+  const block = source.slice(start, end);
+  assert.match(block, /try\s*{/);
+  assert.match(block, /if \(!ws\.isOpen\)/);
+  assert.match(block, /await sendRetryReceipt\(/);
+  assert.match(block, /catch \(err\)/);
+  assert.match(source, /await attemptRetryRequest\(node/);
 });
